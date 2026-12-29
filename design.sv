@@ -1,0 +1,77 @@
+module alu32 (
+    input  logic [31:0] A,
+    input  logic [31:0] B,
+    input  logic [3:0]  alu_op,
+
+    output logic [31:0] Y,
+
+    output logic zero,
+    output logic negative,
+    output logic carry,
+    output logic overflow
+);
+
+    logic [32:0] arithmetic_result;
+
+    always_comb begin
+
+        // Default values
+        Y = 32'b0;
+        arithmetic_result = 33'b0;
+        carry = 1'b0;
+        overflow = 1'b0;
+
+        case (alu_op)
+
+            4'b0000: begin  // ADD
+                arithmetic_result =
+                    {1'b0, A} + {1'b0, B};
+
+                Y = arithmetic_result[31:0];
+                carry = arithmetic_result[32];
+
+                overflow =
+                    (~(A[31] ^ B[31])) & (Y[31] ^ A[31]);
+            end
+
+            4'b0001: begin  // SUB
+                arithmetic_result =
+                    {1'b0, A} + {1'b0, ~B} + 33'd1;
+
+                Y = arithmetic_result[31:0];
+                carry = arithmetic_result[32];
+
+                overflow =
+                    (A[31] ^ B[31]) & (Y[31] ^ A[31]);
+            end
+
+            4'b0010: Y = A & B;       // AND
+            4'b0011: Y = A | B;       // OR
+            4'b0100: Y = A ^ B;       // XOR
+            4'b0101: Y = ~(A & B);    // NAND
+            4'b0110: Y = ~(A | B);    // NOR
+            4'b0111: Y = ~A;          // NOT
+
+            4'b1000: Y = A << B[4:0]; // SLL
+            4'b1001: Y = A >> B[4:0]; // SRL
+            4'b1010: Y = $signed(A) >>> B[4:0]; // SRA
+
+            4'b1011: begin            // SLT
+                Y = ($signed(A) < $signed(B)) ? 32'd1 : 32'd0;
+            end
+
+            4'b1100: begin            // SLTU
+                Y = (A < B) ? 32'd1 : 32'd0;
+            end
+
+            default: Y = 32'b0;
+
+        endcase
+
+        // Status flags
+        zero = (Y == 32'b0);
+        negative = Y[31];
+
+    end
+
+endmodule
