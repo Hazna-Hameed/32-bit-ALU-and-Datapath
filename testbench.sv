@@ -32,6 +32,7 @@ module tb;
         input logic expected_overflow
     );
 
+      
         begin
             #10;
 
@@ -64,6 +65,119 @@ module tb;
 
     endtask
 
+  
+    // ==========================================
+    // RANDOMISED VERIFICATION TASK
+    // ==========================================
+
+    task automatic random_check;
+
+        logic [32:0] ref_arith;
+        logic [31:0] expected_Y;
+
+        logic expected_zero;
+        logic expected_negative;
+        logic expected_carry;
+        logic expected_overflow;
+
+        integer op;
+
+        begin
+
+            // Generate random operands and operation
+            A = $urandom;
+            B = $urandom;
+            op = $urandom_range(0, 12);
+            alu_op = op;
+
+            // Initialise expected values
+            expected_Y = 32'b0;
+            ref_arith = 33'b0;
+            expected_carry = 0;
+            expected_overflow = 0;
+
+            // Independent reference calculation
+            case (op)
+
+                0: begin // ADD
+                    ref_arith = {1'b0, A} + {1'b0, B};
+                    expected_Y = ref_arith[31:0];
+                    expected_carry = ref_arith[32];
+
+                    expected_overflow =
+                        (~(A[31] ^ B[31])) &
+                        (expected_Y[31] ^ A[31]);
+                end
+
+                1: begin // SUB
+                    ref_arith =
+                        {1'b0, A} + {1'b0, ~B} + 33'd1;
+
+                    expected_Y = ref_arith[31:0];
+                    expected_carry = ref_arith[32];
+
+                    expected_overflow =
+                        (A[31] ^ B[31]) &
+                        (expected_Y[31] ^ A[31]);
+                end
+
+                2: expected_Y = A & B;
+                3: expected_Y = A | B;
+                4: expected_Y = A ^ B;
+                5: expected_Y = ~(A & B);
+                6: expected_Y = ~(A | B);
+                7: expected_Y = ~A;
+
+                8: expected_Y = A << B[4:0];
+                9: expected_Y = A >> B[4:0];
+                10: expected_Y = $signed(A) >>> B[4:0];
+
+                11: expected_Y =
+                    ($signed(A) < $signed(B)) ? 32'd1 : 32'd0;
+
+                12: expected_Y =
+                    (A < B) ? 32'd1 : 32'd0;
+
+            endcase
+
+            // Calculate expected result flags
+            expected_zero = (expected_Y == 32'b0);
+            expected_negative = expected_Y[31];
+
+            // Allow combinational logic to settle
+            #10;
+
+            // Compare actual and expected results
+            if (
+                Y !== expected_Y ||
+                zero !== expected_zero ||
+                negative !== expected_negative ||
+                carry !== expected_carry ||
+                overflow !== expected_overflow
+            ) begin
+
+                $display("RANDOM TEST FAILED");
+                $display("A=%h B=%h OP=%0d", A, B, op);
+
+                $display("Expected Y=%h Z=%b N=%b C=%b V=%b",
+                    expected_Y, expected_zero, expected_negative,
+                    expected_carry, expected_overflow);
+
+                $display("Actual   Y=%h Z=%b N=%b C=%b V=%b",
+                    Y, zero, negative, carry, overflow);
+
+                failed = failed + 1;
+
+            end
+            else begin
+                passed = passed + 1;
+            end
+
+        end
+
+    endtask
+
+  
 
     initial begin
 
@@ -253,6 +367,18 @@ module tb;
         alu_op = 4'b1100;
         check_result("SLTU HIGH VS LOW",
                      32'd0, 1, 0, 0, 0);
+      
+              // ==========================================
+        // RANDOMISED TESTING
+        // ==========================================
+
+        $display("Starting 1000 random tests...");
+
+        repeat (1000) begin
+            random_check();
+        end
+
+        $display("Randomised testing completed.");
 
 
         // Final report
