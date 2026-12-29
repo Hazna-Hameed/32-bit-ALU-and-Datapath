@@ -42,7 +42,7 @@ Current progress:
 - [x] Initial 32-bit ALU implementation
 - [x] Self-checking testbench
 - [x] Boundary-value verification
-- [ ] Randomised verification
+- [x] Randomised verification
 - [ ] Register file implementation
 - [ ] Datapath construction
 - [ ] Control unit integration
