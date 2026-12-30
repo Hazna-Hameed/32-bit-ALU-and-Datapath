@@ -75,3 +75,39 @@ module alu32 (
     end
 
 endmodule
+
+
+module register_file (
+    input  logic        clk,
+
+    // Read addresses
+    input  logic [3:0]  read_addr1,
+    input  logic [3:0]  read_addr2,
+
+    // Write address and data
+    input  logic [3:0]  write_addr,
+    input  logic [31:0] write_data,
+    input  logic        write_enable,
+
+    // Read outputs
+    output logic [31:0] read_data1,
+    output logic [31:0] read_data2
+);
+
+    // 16 registers, each 32 bits wide
+    logic [31:0] registers [0:15];
+
+    // Synchronous write
+    always_ff @(posedge clk) begin
+        if (write_enable) begin
+            registers[write_addr] <= write_data;
+        end
+    end
+
+    // Asynchronous reads
+    always_comb begin
+        read_data1 = registers[read_addr1];
+        read_data2 = registers[read_addr2];
+    end
+
+endmodule
