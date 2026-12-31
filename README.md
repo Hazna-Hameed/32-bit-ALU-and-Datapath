@@ -43,10 +43,10 @@ Current progress:
 - [x] Self-checking testbench
 - [x] Boundary-value verification
 - [x] Randomised verification
-- [ ] Register file implementation
-- [ ] Datapath construction
-- [ ] Control unit integration
-- [ ] System-level verification
+- [x] Register file implementation
+- [x] Datapath construction
+- [x] Control unit integration
+- [x] System-level verification
 
 ## Project Scope
 
