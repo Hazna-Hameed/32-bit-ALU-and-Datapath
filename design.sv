@@ -111,3 +111,61 @@ module register_file (
     end
 
 endmodule
+
+module datapath (
+    input  logic        clk,
+
+    // Register addresses
+    input  logic [3:0]  rs1,
+    input  logic [3:0]  rs2,
+    input  logic [3:0]  rd,
+
+    // Control signals
+    input  logic [3:0]  alu_op,
+    input  logic        reg_write,
+
+    // Status flags
+    output logic        zero,
+    output logic        negative,
+    output logic        carry,
+    output logic        overflow,
+
+    // Result visibility
+    output logic [31:0] alu_result
+);
+
+    // Internal operand wires
+    logic [31:0] operand_A;
+    logic [31:0] operand_B;
+
+    // Register file
+    register_file RF (
+        .clk(clk),
+
+        .read_addr1(rs1),
+        .read_addr2(rs2),
+
+        .write_addr(rd),
+        .write_data(alu_result),
+        .write_enable(reg_write),
+
+        .read_data1(operand_A),
+        .read_data2(operand_B)
+    );
+
+    // ALU
+    alu32 ALU (
+        .A(operand_A),
+        .B(operand_B),
+        .alu_op(alu_op),
+
+        .Y(alu_result),
+
+        .zero(zero),
+        .negative(negative),
+        .carry(carry),
+        .overflow(overflow)
+    );
+
+endmodule
+
