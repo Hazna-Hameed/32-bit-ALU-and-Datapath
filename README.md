@@ -50,4 +50,4 @@ Current progress:
 
 ## Project Scope
 
-This is a simulation-only RTL design project. No FPGA hardware implementation is planned.
+This is a simulation-only RTL design project. No FPGA hardware implementation is planned. Also, an important limitation is that the current datapath uses testbench hierarchical access to preload registers and doesn't yet support external write data or immediate operands.
