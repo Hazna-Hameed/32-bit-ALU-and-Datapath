@@ -1,398 +1,279 @@
 
-module tb;
+module tb_datapath;
 
-    logic [31:0] A, B;
+    logic clk;
+
+    logic [3:0] rs1, rs2, rd;
     logic [3:0] alu_op;
+    logic reg_write;
 
-    logic [31:0] Y;
     logic zero, negative, carry, overflow;
+    logic [31:0] alu_result;
 
-    integer passed;
-    integer failed;
+    integer passed = 0;
+    integer failed = 0;
 
-    // Instantiate the ALU
-    alu32 DUT (
-        .A(A),
-        .B(B),
+    // Instantiate the complete datapath
+    datapath DUT (
+        .clk(clk),
+        .rs1(rs1),
+        .rs2(rs2),
+        .rd(rd),
         .alu_op(alu_op),
-        .Y(Y),
+        .reg_write(reg_write),
         .zero(zero),
         .negative(negative),
         .carry(carry),
-        .overflow(overflow)
+        .overflow(overflow),
+        .alu_result(alu_result)
     );
 
-    // Reusable verification task
-    task automatic check_result(
-        input string test_name,
-        input logic [31:0] expected_Y,
+    // Clock: 10 ns period
+    initial clk = 0;
+    always #5 clk = ~clk;
+
+
+    // Task to perform and verify one datapath operation
+    task automatic run_operation(
+        input integer test_no,
+        input logic [3:0] op,
+        input logic [3:0] source1,
+        input logic [3:0] source2,
+        input logic [3:0] destination,
+        input logic [31:0] expected_result,
         input logic expected_zero,
         input logic expected_negative,
         input logic expected_carry,
         input logic expected_overflow
     );
 
-      
-        begin
-            #10;
-
-            if (
-                Y !== expected_Y ||
-                zero !== expected_zero ||
-                negative !== expected_negative ||
-                carry !== expected_carry ||
-                overflow !== expected_overflow
-            ) begin
-
-                $display("FAIL: %s", test_name);
-
-                $display("Expected: Y=%h Z=%b N=%b C=%b V=%b",
-                    expected_Y, expected_zero, expected_negative,
-                    expected_carry, expected_overflow);
-
-                $display("Actual:   Y=%h Z=%b N=%b C=%b V=%b",
-                    Y, zero, negative, carry, overflow);
-
-                failed = failed + 1;
-
-            end
-            else begin
-                $display("PASS: %s", test_name);
-                passed = passed + 1;
-            end
-
-        end
-
-    endtask
-
-  
-    // ==========================================
-    // RANDOMISED VERIFICATION TASK
-    // ==========================================
-
-    task automatic random_check;
-
-        logic [32:0] ref_arith;
-        logic [31:0] expected_Y;
-
-        logic expected_zero;
-        logic expected_negative;
-        logic expected_carry;
-        logic expected_overflow;
-
-        integer op;
+        logic test_failed;
 
         begin
+            test_failed = 0;
 
-            // Generate random operands and operation
-            A = $urandom;
-            B = $urandom;
-            op = $urandom_range(0, 12);
+            // Set up operation
+            @(negedge clk);
+
+            rs1 = source1;
+            rs2 = source2;
+            rd = destination;
             alu_op = op;
+            reg_write = 1;
 
-            // Initialise expected values
-            expected_Y = 32'b0;
-            ref_arith = 33'b0;
-            expected_carry = 0;
-            expected_overflow = 0;
+            // Check combinational ALU result and flags
+            #1;
 
-            // Independent reference calculation
-            case (op)
-
-                0: begin // ADD
-                    ref_arith = {1'b0, A} + {1'b0, B};
-                    expected_Y = ref_arith[31:0];
-                    expected_carry = ref_arith[32];
-
-                    expected_overflow =
-                        (~(A[31] ^ B[31])) &
-                        (expected_Y[31] ^ A[31]);
-                end
-
-                1: begin // SUB
-                    ref_arith =
-                        {1'b0, A} + {1'b0, ~B} + 33'd1;
-
-                    expected_Y = ref_arith[31:0];
-                    expected_carry = ref_arith[32];
-
-                    expected_overflow =
-                        (A[31] ^ B[31]) &
-                        (expected_Y[31] ^ A[31]);
-                end
-
-                2: expected_Y = A & B;
-                3: expected_Y = A | B;
-                4: expected_Y = A ^ B;
-                5: expected_Y = ~(A & B);
-                6: expected_Y = ~(A | B);
-                7: expected_Y = ~A;
-
-                8: expected_Y = A << B[4:0];
-                9: expected_Y = A >> B[4:0];
-                10: expected_Y = $signed(A) >>> B[4:0];
-
-                11: expected_Y =
-                    ($signed(A) < $signed(B)) ? 32'd1 : 32'd0;
-
-                12: expected_Y =
-                    (A < B) ? 32'd1 : 32'd0;
-
-            endcase
-
-            // Calculate expected result flags
-            expected_zero = (expected_Y == 32'b0);
-            expected_negative = expected_Y[31];
-
-            // Allow combinational logic to settle
-            #10;
-
-            // Compare actual and expected results
-            if (
-                Y !== expected_Y ||
+            if (alu_result !== expected_result ||
                 zero !== expected_zero ||
                 negative !== expected_negative ||
                 carry !== expected_carry ||
-                overflow !== expected_overflow
-            ) begin
+                overflow !== expected_overflow) begin
 
-                $display("RANDOM TEST FAILED");
-                $display("A=%h B=%h OP=%0d", A, B, op);
+                $display("TEST %0d FAILED: ALU output", test_no);
 
-                $display("Expected Y=%h Z=%b N=%b C=%b V=%b",
-                    expected_Y, expected_zero, expected_negative,
-                    expected_carry, expected_overflow);
+                $display("Expected result: %h", expected_result);
+                $display("Actual result:   %h", alu_result);
 
-                $display("Actual   Y=%h Z=%b N=%b C=%b V=%b",
-                    Y, zero, negative, carry, overflow);
+                test_failed = 1;
+            end
 
+            // Wait for register write
+            @(posedge clk);
+            #1;
+
+            // Check destination register
+            if (DUT.RF.registers[destination] !== expected_result) begin
+
+                $display("TEST %0d FAILED: Register write", test_no);
+
+                $display("Expected: %h", expected_result);
+                $display("Actual:   %h",
+                         DUT.RF.registers[destination]);
+
+                test_failed = 1;
+            end
+
+            if (test_failed) begin
                 failed = failed + 1;
-
             end
             else begin
+                $display("TEST %0d PASSED", test_no);
                 passed = passed + 1;
             end
 
-        end
+            // Disable writing before the next operation
+            @(negedge clk);
+            reg_write = 0;
 
+        end
     endtask
 
-  
 
     initial begin
 
-        $dumpfile("dump.vcd");
-        $dumpvars(0, tb);
+        $dumpfile("datapath.vcd");
+        $dumpvars(0, tb_datapath);
 
-        passed = 0;
-        failed = 0;
+        // Initialise control signals
+        rs1 = 0;
+        rs2 = 0;
+        rd = 0;
+        alu_op = 0;
+        reg_write = 0;
 
-        // TEST 1: ADD
-        A = 32'd10;
-        B = 32'd20;
-        alu_op = 4'b0000;
-        check_result("ADD", 32'd30, 0, 0, 0, 0);
+        // ------------------------------------------------
+        // PRELOAD REGISTERS
+        // ------------------------------------------------
 
-        // TEST 2: SUB
-        A = 32'd50;
-        B = 32'd20;
-        alu_op = 4'b0001;
-        check_result("SUB", 32'd30, 0, 0, 1, 0);
+        // Testbench hierarchical access is used here
+        // because our current datapath has no external
+        // input-data/write-back path.
 
-        // TEST 3: AND
-        A = 32'hF;
-        B = 32'hA;
-        alu_op = 4'b0010;
-        check_result("AND", 32'hA, 0, 0, 0, 0);
+        DUT.RF.registers[0]  = 32'd15;
+        DUT.RF.registers[1]  = 32'd20;
 
-        // TEST 4: OR
-        A = 32'hF;
-        B = 32'hA;
-        alu_op = 4'b0011;
-        check_result("OR", 32'hF, 0, 0, 0, 0);
+        DUT.RF.registers[6]  = 32'hFFFFFFFF;
+        DUT.RF.registers[7]  = 32'd1;
 
-        // TEST 5: XOR
-        A = 32'hF;
-        B = 32'hA;
-        alu_op = 4'b0100;
-        check_result("XOR", 32'h5, 0, 0, 0, 0);
+        DUT.RF.registers[8]  = 32'd3;
+        DUT.RF.registers[9]  = 32'd4;
 
-        // TEST 6: NAND
-        A = 32'hF;
-        B = 32'hA;
-        alu_op = 4'b0101;
-        check_result("NAND", 32'hFFFFFFF5, 0, 1, 0, 0);
+        DUT.RF.registers[10] = 32'h7FFFFFFF;
+        DUT.RF.registers[11] = 32'd1;
 
-        // TEST 7: NOR
-        A = 32'hF;
-        B = 32'hA;
-        alu_op = 4'b0110;
-        check_result("NOR", 32'hFFFFFFF0, 0, 1, 0, 0);
+        DUT.RF.registers[12] = 32'hFFFFFFFF;
+        DUT.RF.registers[13] = 32'd1;
 
-        // TEST 8: NOT
-        A = 32'h0000000F;
-        B = 32'd0;
-        alu_op = 4'b0111;
-        check_result("NOT", 32'hFFFFFFF0, 0, 1, 0, 0);
-
-        // TEST 9: SHIFT LEFT
-        A = 32'd1;
-        B = 32'd4;
-        alu_op = 4'b1000;
-        check_result("SLL", 32'd16, 0, 0, 0, 0);
-
-        // TEST 10: LOGICAL SHIFT RIGHT
-        A = 32'd16;
-        B = 32'd2;
-        alu_op = 4'b1001;
-        check_result("SRL", 32'd4, 0, 0, 0, 0);
-
-        // TEST 11: ARITHMETIC SHIFT RIGHT
-        A = 32'hFFFFFFF0;
-        B = 32'd2;
-        alu_op = 4'b1010;
-        check_result("SRA", 32'hFFFFFFFC, 0, 1, 0, 0);
-
-        // TEST 12: SIGNED LESS THAN
-        A = -32'sd5;
-        B = 32'd3;
-        alu_op = 4'b1011;
-        check_result("SLT", 32'd1, 0, 0, 0, 0);
-
-        // TEST 13: UNSIGNED LESS THAN
-        A = 32'd3;
-        B = 32'd5;
-        alu_op = 4'b1100;
-        check_result("SLTU", 32'd1, 0, 0, 0, 0);
-
-        // TEST 14: SIGNED OVERFLOW
-        A = 32'h7FFFFFFF;
-        B = 32'd1;
-        alu_op = 4'b0000;
-        check_result("ADD OVERFLOW",
-                     32'h80000000, 0, 1, 0, 1);
-
-        // TEST 15: UNSIGNED CARRY
-        A = 32'hFFFFFFFF;
-        B = 32'd1;
-        alu_op = 4'b0000;
-        check_result("ADD CARRY",
-                     32'h00000000, 1, 0, 1, 0);
-
-        // TEST 16: NEGATIVE SUBTRACTION
-        A = 32'd5;
-        B = 32'd10;
-        alu_op = 4'b0001;
-        check_result("NEGATIVE SUB",
-                     32'hFFFFFFFB, 0, 1, 0, 0);
-
-        // TEST 17: ZERO RESULT
-        A = 32'd10;
-        B = 32'd10;
-        alu_op = 4'b0001;
-        check_result("ZERO RESULT",
-                     32'd0, 1, 0, 1, 0);
-      
-      
-        // ==========================================
-        // BOUNDARY VALUE TESTING
-        // ==========================================
-
-        // TEST 18: Zero + Zero
-        A = 32'd0;
-        B = 32'd0;
-        alu_op = 4'b0000;
-        check_result("ADD ZERO", 32'd0, 1, 0, 0, 0);
-
-        // TEST 19: Most negative signed number + (-1)
-        A = 32'h80000000;
-        B = 32'hFFFFFFFF;
-        alu_op = 4'b0000;
-        check_result("ADD SIGNED MIN - 1",
-                     32'h7FFFFFFF, 0, 0, 1, 1);
-
-        // TEST 20: Zero - One
-        A = 32'd0;
-        B = 32'd1;
-        alu_op = 4'b0001;
-        check_result("SUB ZERO - ONE",
-                     32'hFFFFFFFF, 0, 1, 0, 0);
-
-        // TEST 21: Signed minimum - 1
-        A = 32'h80000000;
-        B = 32'd1;
-        alu_op = 4'b0001;
-        check_result("SUB SIGNED MIN",
-                     32'h7FFFFFFF, 0, 0, 1, 1);
-
-        // TEST 22: Shift left by maximum amount
-        A = 32'd1;
-        B = 32'd31;
-        alu_op = 4'b1000;
-        check_result("SLL BY 31",
-                     32'h80000000, 0, 1, 0, 0);
-
-        // TEST 23: Logical right shift by maximum amount
-        A = 32'hFFFFFFFF;
-        B = 32'd31;
-        alu_op = 4'b1001;
-        check_result("SRL BY 31",
-                     32'd1, 0, 0, 0, 0);
-
-        // TEST 24: Arithmetic right shift by maximum amount
-        A = 32'hFFFFFFFF;
-        B = 32'd31;
-        alu_op = 4'b1010;
-        check_result("SRA BY 31",
-                     32'hFFFFFFFF, 0, 1, 0, 0);
-
-        // TEST 25: Shift amount 32
-        // Only B[4:0] is used, so 32 becomes zero.
-        A = 32'h12345678;
-        B = 32'd32;
-        alu_op = 4'b1000;
-        check_result("SLL BY 32",
-                     32'h12345678, 0, 0, 0, 0);
-
-        // TEST 26: Signed comparison at extreme values
-        A = 32'h80000000;
-        B = 32'h7FFFFFFF;
-        alu_op = 4'b1011;
-        check_result("SLT MIN VS MAX",
-                     32'd1, 0, 0, 0, 0);
-
-        // TEST 27: Unsigned comparison at extreme values
-        A = 32'h80000000;
-        B = 32'h7FFFFFFF;
-        alu_op = 4'b1100;
-        check_result("SLTU HIGH VS LOW",
-                     32'd0, 1, 0, 0, 0);
-      
-              // ==========================================
-        // RANDOMISED TESTING
-        // ==========================================
-
-        $display("Starting 1000 random tests...");
-
-        repeat (1000) begin
-            random_check();
-        end
-
-        $display("Randomised testing completed.");
+        DUT.RF.registers[14] = 32'hFFFFFFFF;
+        DUT.RF.registers[15] = 32'd4;
 
 
-        // Final report
-        $display("--------------------------------");
-        $display("VERIFICATION SUMMARY");
-        $display("Total tests: %0d", passed + failed);
-        $display("Passed:      %0d", passed);
-        $display("Failed:      %0d", failed);
-        $display("--------------------------------");
+        // ------------------------------------------------
+        // INTEGRATED DATAPATH TESTS
+        // ------------------------------------------------
 
-        if (failed == 0)
-            $display("ALL TESTS PASSED!");
-        else
-            $fatal(1, "VERIFICATION FAILED!");
+        // TEST 1: R2 = R0 + R1
+        // 15 + 20 = 35
+
+        run_operation(
+            1, 4'b0000, 0, 1, 2,
+            32'd35, 0, 0, 0, 0
+        );
+
+
+        // TEST 2: R3 = R2 - R1
+        // 35 - 20 = 15
+
+        run_operation(
+            2, 4'b0001, 2, 1, 3,
+            32'd15, 0, 0, 1, 0
+        );
+
+
+        // TEST 3: R4 = R0 AND R1
+        // 15 AND 20 = 4
+
+        run_operation(
+            3, 4'b0010, 0, 1, 4,
+            32'd4, 0, 0, 0, 0
+        );
+
+
+        // TEST 4: R5 = R0 XOR R1
+        // 15 XOR 20 = 27
+
+        run_operation(
+            4, 4'b0100, 0, 1, 5,
+            32'd27, 0, 0, 0, 0
+        );
+
+
+        // TEST 5: Signed comparison
+        // -1 < 1 = true
+
+        run_operation(
+            5, 4'b1011, 6, 7, 2,
+            32'd1, 0, 0, 0, 0
+        );
+
+
+        // TEST 6: Shift left
+        // 3 << 4 = 48
+
+        run_operation(
+            6, 4'b1000, 8, 9, 3,
+            32'd48, 0, 0, 0, 0
+        );
+
+
+        // TEST 7: Subtract register from itself
+        // 15 - 15 = 0
+
+        run_operation(
+            7, 4'b0001, 0, 0, 4,
+            32'd0, 1, 0, 1, 0
+        );
+
+
+        // TEST 8: Signed addition overflow
+        // 7FFFFFFF + 1 = 80000000
+
+        run_operation(
+            8, 4'b0000, 10, 11, 5,
+            32'h80000000, 0, 1, 0, 1
+        );
+
+
+        // TEST 9: Unsigned addition carry
+        // FFFFFFFF + 1 = 0
+
+        run_operation(
+            9, 4'b0000, 12, 13, 6,
+            32'h00000000, 1, 0, 1, 0
+        );
+
+
+        // TEST 10: Unsigned comparison
+        // FFFFFFFF < 1 = false
+
+        run_operation(
+            10, 4'b1100, 12, 13, 7,
+            32'd0, 1, 0, 0, 0
+        );
+
+
+        // TEST 11: Logical right shift
+        // FFFFFFFF >> 4 = 0FFFFFFF
+
+        run_operation(
+            11, 4'b1001, 14, 15, 8,
+            32'h0FFFFFFF, 0, 0, 0, 0
+        );
+
+
+        // TEST 12: Arithmetic right shift
+        // FFFFFFFF >>> 4 = FFFFFFFF
+
+        run_operation(
+            12, 4'b1010, 14, 15, 9,
+            32'hFFFFFFFF, 0, 1, 0, 0
+        );
+
+
+        // ------------------------------------------------
+        // FINAL SUMMARY
+        // ------------------------------------------------
+
+        $display("\n================================");
+        $display("INTEGRATED DATAPATH TEST SUMMARY");
+        $display("================================");
+
+        $display("Total tests : %0d", passed + failed);
+        $display("Passed      : %0d", passed);
+        $display("Failed      : %0d", failed);
+
+        $display("================================");
 
         $finish;
 
